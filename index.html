@@ -1,0 +1,694 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laboratorio de Nexus - Episodio Noxar</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#05070c;color:#eee;font-family:Arial;text-align:center}
+#app{max-width:850px;margin:auto;padding:12px}
+.screen{display:none}
+.screen.active{display:block}
+h1{color:#9c6bff}
+h2{color:#b9a0ff}
+.panel{background:#111522;border:1px solid #6541a0;padding:16px;margin:12px 0;border-radius:5px}
+button{background:#261b3d;color:white;border:1px solid #a47aff;padding:13px 16px;margin:5px;font-size:16px;cursor:pointer}
+button:active{background:#6943a1}
+button:disabled{opacity:.3}
+input{background:#090d16;color:white;border:1px solid #a47aff;padding:13px;font-size:18px;width:80%}
+#canvas{width:100%;max-width:700px;background:#101b16;border:2px solid #7650b5;touch-action:none}
+#controls{display:grid;grid-template-columns:repeat(3,65px);justify-content:center;gap:5px}
+#controls button{font-size:22px;padding:13px 5px}
+#status{color:#c7aaff;min-height:35px}
+#bar{height:25px;background:#292929;border:1px solid white;margin:15px}
+#progress{height:100%;width:0%;background:#a45cff}
+.small{font-size:13px;color:#999}
+.danger{color:#ff5555}
+.choice{display:block;width:90%;max-width:300px;margin:12px auto}
+</style>
+</head>
+<body>
+<div id="app">
+
+<section id="home" class="screen active">
+<h1>LABORATORIO DE NEXUS</h1>
+<h2>EPISODIO: NOXAR</h2>
+<div class="panel">
+<p>La historia de Noxar está a punto de revelarse.</p>
+<p>¿Estás preparado para descubrir la verdad?</p>
+<button onclick="begin()">JUGAR</button>
+<button onclick="show('credits')">CRÉDITOS</button>
+<button onclick="showLevels()">NIVELES</button>
+</div>
+<p class="small">Una aventura de misterio y supervivencia.</p>
+</section>
+
+<section id="credits" class="screen">
+<h1>CRÉDITOS</h1>
+<div class="panel">
+<p>Historia y universo: Laboratorio de Nexus</p>
+<p>Desarrollador: meow</p>
+<p>Gracias por jugar.</p>
+</div>
+<button onclick="show('home')">VOLVER</button>
+</section>
+
+<section id="levels" class="screen">
+<h1>SELECCIÓN DE NIVELES</h1>
+<div class="panel" id="levelButtons"></div>
+<button onclick="show('home')">VOLVER</button>
+</section>
+
+<section id="dialog" class="screen">
+<h1 id="speaker">NOXAR</h1>
+<div class="panel"><p id="dialogText"></p></div>
+<button onclick="advanceDialogue()">CONTINUAR</button>
+</section>
+
+<section id="game" class="screen">
+<h2 id="levelName">NIVEL 1</h2>
+<div class="panel">
+<p id="objective"></p>
+<p id="status"></p>
+<canvas id="canvas" width="700" height="420"></canvas>
+<div id="controls">
+<span></span><button onclick="move(0,-1)">▲</button><span></span>
+<button onclick="move(-1,0)">◀</button>
+<button onclick="interact()">●</button>
+<button onclick="move(1,0)">▶</button>
+<span></span><button onclick="move(0,1)">▼</button><span></span>
+</div>
+<div id="extraControls"></div>
+</div>
+<button onclick="showLevels()">NIVELES</button>
+<button onclick="show('home')">MENÚ</button>
+</section>
+
+<section id="code" class="screen">
+<h1>PUERTA DE SEGURIDAD</h1>
+<div class="panel">
+<p id="codeHint">Introduce la contraseña.</p>
+<input id="codeInput" placeholder="Código">
+<br><br>
+<button onclick="submitCode()">ABRIR PUERTA</button>
+<p id="codeError"></p>
+</div>
+</section>
+
+<section id="overload" class="screen">
+<h1>SOBRECARGA DE NOXAR</h1>
+<p>¡PRESIONA EL BOTÓN RÁPIDAMENTE!</p>
+<div id="bar"><div id="progress"></div></div>
+<h2 id="percent">0%</h2>
+<button style="font-size:25px;padding:25px" onclick="spam()">¡SOBRECARGAR!</button>
+<p id="overloadStatus"></p>
+</section>
+
+<section id="ending" class="screen">
+<h1 id="endingTitle">¡COMPLETADO!</h1>
+<div class="panel"><p id="endingText"></p></div>
+<button onclick="continueAfter()">CONTINUAR</button>
+<button onclick="show('home')">MENÚ</button>
+</section>
+
+<section id="dead" class="screen">
+<h1 class="danger">HAS PERDIDO</h1>
+<p id="deathReason">El monstruo te atrapó.</p>
+<button onclick="retry()">REINTENTAR</button>
+<button onclick="show('home')">MENÚ</button>
+</section>
+
+<section id="choice" class="screen">
+<h1>LA DECISIÓN FINAL</h1>
+<div class="panel">
+<p>Noxar está frente a ti.</p>
+<p>Nexus aparece en la pantalla principal.</p>
+<p>Ambos necesitan tu ayuda.</p>
+<h2>¿A QUIÉN AYUDARÁS?</h2>
+<button class="choice" onclick="choose('noxar')">AYUDAR A NOXAR</button>
+<button class="choice" onclick="choose('nexus')">AYUDAR A NEXUS</button>
+</div>
+</section>
+
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$("canvas");
+const ctx=canvas.getContext("2d");
+
+let unlocked=1;
+let completed=[];
+let level=1;
+let branch="";
+let player={x:1,y:1};
+let items=[];
+let walls=[];
+let monster={x:15,y:10};
+let keys=0;
+let files=0;
+let recordings=0;
+let generators=0;
+let floor=1;
+let progress=0;
+let tick=null;
+let dialogues=[];
+let dialogueIndex=0;
+let codePurpose="";
+let doorCode="72491";
+let busy=false;
+let map=[];
+let mapW=25,mapH=15;
+let loopId=null;
+let gameState={};
+
+function show(id){
+clearInterval(tick);
+cancelAnimationFrame(loopId);
+document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+$(id).classList.add("active");
+}
+
+function save(){
+try{
+localStorage.setItem("noxar_episode3",JSON.stringify({unlocked,completed,branch}));
+}catch(e){}
+}
+
+function loadSave(){
+try{
+let s=JSON.parse(localStorage.getItem("noxar_episode3"));
+if(s){
+unlocked=s.unlocked||1;
+completed=s.completed||[];
+branch=s.branch||"";
+}
+}catch(e){}
+}
+
+function begin(){
+loadSave();
+dialogues=[
+["NOXAR","Has llegado hasta mi mansión..."],
+["NOXAR","Bienvenido a mi mansión. Cada puerta es una decisión. Elige con cuidado."],
+["JUGADOR","¿Qué es este lugar?"],
+["NOXAR","Eso tendrás que descubrirlo."],
+["NOXAR","Comencemos."]
+];
+startDialogue(()=>startLevel(1));
+}
+
+function startDialogue(callback){
+dialogueIndex=0;
+gameState.callback=callback;
+show("dialog");
+displayDialogue();
+}
+
+function displayDialogue(){
+$("speaker").textContent=dialogues[dialogueIndex][0];
+$("dialogText").textContent=dialogues[dialogueIndex][1];
+}
+
+function advanceDialogue(){
+dialogueIndex++;
+if(dialogueIndex<dialogues.length){
+displayDialogue();
+}else{
+gameState.callback?.();
+}
+}
+
+function showLevels(){
+loadSave();
+let html="";
+for(let i=1;i<=5;i++){
+html+=`<button ${i>unlocked?"disabled":""} onclick="startLevel(${i})">NIVEL ${i} ${completed.includes(i)?"✓":""}</button>`;
+}
+if(branch){
+html+=`<hr><h2>EPISODIOS EXTRA</h2>`;
+html+=`<button onclick="startExtra(1)">EXTRA 1: ${branch.toUpperCase()}</button>`;
+html+=`<button onclick="startExtra(2)">EXTRA 2: ${branch.toUpperCase()}</button>`;
+}
+$("levelButtons").innerHTML=html;
+show("levels");
+}
+
+function unlock(n){
+if(n>unlocked)unlocked=n;
+if(!completed.includes(n))completed.push(n);
+save();
+}
+
+function finish(text){
+clearInterval(tick);
+cancelAnimationFrame(loopId);
+unlock(level);
+$("endingTitle").textContent="¡NIVEL COMPLETADO!";
+$("endingText").textContent=text;
+show("ending");
+}
+
+function continueAfter(){
+if(level===1)startLevel(2);
+else if(level===2){
+dialogues=[
+["NOXAR","Vaya... conseguiste escapar."],
+["NEXUS","Noxar, tenemos que hablar. Algo está despertando."],
+["NOXAR","Creí que habías desaparecido para siempre."],
+["NEXUS","No tenemos mucho tiempo."]
+];
+startDialogue(()=>startLevel(3));
+}else if(level===3)startLevel(4);
+else if(level===4)startLevel(5);
+else if(level===5)show("choice");
+else if(level===6||level===7){
+$("endingTitle").textContent="GRACIAS POR JUGAR";
+$("endingText").textContent="Has descubierto uno de los secretos de este universo. La historia continúa...";
+show("ending");
+$("endingTitle").textContent="FINAL DEL EPISODIO";
+$("endingText").textContent="Gracias por jugar. Tu decisión ha cambiado el destino del laboratorio.";
+}
+}
+
+function startLevel(n){
+if(n>unlocked)return;
+level=n;
+keys=0;files=0;recordings=0;generators=0;
+floor=1;progress=0;
+busy=false;
+clearInterval(tick);
+show("game");
+$("extraControls").innerHTML="";
+if(n===1)level1();
+if(n===2)level2();
+if(n===3)level3();
+if(n===4)level4();
+if(n===5)level5();
+}
+
+function level1(){
+$("levelName").textContent="NIVEL 1: LAS HABITACIONES FALSAS";
+$("objective").textContent="Entra en la mansión y descubre cuál habitación es verdadera.";
+$("status").textContent="Elige una puerta.";
+drawScene("mansión abandonada");
+$("canvas").onclick=()=>{
+$("canvas").onclick=null;
+$("objective").textContent="¿Por dónde quieres pasar?";
+$("status").textContent="Elige una habitación.";
+$("extraControls").innerHTML=`
+<button onclick="room(1)">HABITACIÓN 1</button>
+<button onclick="room(2)">HABITACIÓN 2</button>`;
+};
+}
+
+function room(n){
+$("extraControls").innerHTML="";
+if(n===1){
+dialogues=[
+["NOXAR","Has elegido la primera habitación."],
+["NOXAR","Resuelve esto: cuanto más quitas, más grande se vuelve. ¿Qué es?"],
+["JUGADOR","Un agujero."],
+["NOXAR","Correcto. Puedes continuar."]
+];
+startDialogue(()=>finish("Has superado la primera habitación."));
+}else{
+dialogues=[
+["NOXAR","Una mala decisión..."],
+["NOXAR","¡Esta habitación no existe!"],
+["NOXAR","Volverás al principio."]
+];
+startDialogue(()=>level1());
+}
+}
+
+function createMap(w,h){
+mapW=w;mapH=h;
+map=Array.from({length:h},(_,y)=>Array.from({length:w},(_,x)=>
+x===0||y===0||x===w-1||y===h-1?1:0));
+}
+
+function addWalls(count){
+for(let i=0;i<count;i++){
+let x=2+Math.floor(Math.random()*(mapW-4));
+let y=2+Math.floor(Math.random()*(mapH-4));
+if(!(x===player.x&&y===player.y))map[y][x]=1;
+}
+}
+
+function level2(){
+$("levelName").textContent="NIVEL 2: LAS CINCO LLAVES";
+$("objective").textContent="Encuentra las 5 llaves y escapa del monstruo.";
+$("extraControls").innerHTML="";
+createMap(32,19);
+player={x:1,y:1};
+monster={x:29,y:17};
+addWalls(65);
+items=[];
+for(let i=0;i<5;i++){
+let p=randomEmpty();
+items.push({x:p.x,y:p.y,type:"key",got:false});
+}
+items.push({x:30,y:17,type:"exit",got:false});
+gameState.chase=true;
+draw();
+$("status").textContent="Llaves: 0/5 | ¡El monstruo te persigue!";
+tick=setInterval(()=>{
+if(level!==2)return;
+let dx=Math.sign(player.x-monster.x);
+let dy=Math.sign(player.y-monster.y);
+if(Math.random()<.5){
+if(!blocked(monster.x+dx,monster.y))monster.x+=dx;
+else if(!blocked(monster.x,monster.y+dy))monster.y+=dy;
+}else{
+if(!blocked(monster.x,monster.y+dy))monster.y+=dy;
+else if(!blocked(monster.x+dx,monster.y))monster.x+=dx;
+}
+if(player.x===monster.x&&player.y===monster.y)die("El monstruo te atrapó.");
+draw();
+},450);
+}
+
+function randomEmpty(){
+let x,y;
+do{
+x=1+Math.floor(Math.random()*(mapW-2));
+y=1+Math.floor(Math.random()*(mapH-2));
+}while(map[y][x]||items.some(i=>i.x===x&&i.y===y));
+return{x,y};
+}
+
+function blocked(x,y){
+return x<0||y<0||x>=mapW||y>=mapH||map[y][x]===1;
+}
+
+function level3(){
+$("levelName").textContent="NIVEL 3: EDIFICIO INFINITO";
+$("objective").textContent="Supera los 20 pisos. Los desafíos se vuelven más difíciles.";
+$("extraControls").innerHTML=`<button onclick="nextFloor()">SUBIR AL SIGUIENTE PISO</button>`;
+$("status").textContent="Piso 1 de 20";
+drawScene("edificio");
+}
+
+function nextFloor(){
+if(floor>=20){
+startOverload();
+return;
+}
+floor++;
+$("status").textContent="Piso "+floor+" de 20";
+$("objective").textContent="¡El monstruo del piso "+floor+" se acerca! Supera el desafío.";
+drawScene("PISO "+floor);
+let speed=Math.max(250,1100-floor*40);
+$("extraControls").innerHTML=`<button onclick="nextFloor()">ESCAPAR AL PISO SIGUIENTE</button>`;
+let start=Date.now();
+clearInterval(tick);
+tick=setInterval(()=>{
+if(level!==3)return;
+if(Date.now()-start>speed*4){
+clearInterval(tick);
+$("status").textContent="¡Has escapado del monstruo!";
+}
+},100);
+}
+
+function startOverload(){
+show("overload");
+progress=0;
+$("progress").style.width="0%";
+$("percent").textContent="0%";
+$("overloadStatus").textContent="¡No dejes que la barra llegue a cero!";
+clearInterval(tick);
+tick=setInterval(()=>{
+progress=Math.max(0,progress-1);
+updateBar();
+if(progress<=0){
+clearInterval(tick);
+$("overloadStatus").textContent="La sobrecarga falló.";
+}
+},1000);
+}
+
+function spam(){
+if(level!==3||progress<=0&&$("percent").textContent==="0%")return;
+progress=Math.min(100,progress+3);
+updateBar();
+if(progress>=100){
+clearInterval(tick);
+finish("¡Sobrecarga completada! Has sobrevivido a los 20 pisos.");
+}
+}
+
+function updateBar(){
+$("progress").style.width=progress+"%";
+$("percent").textContent=progress+"%";
+}
+
+function level4(){
+$("levelName").textContent="NIVEL 4: EL BOSQUE DE NOXAR";
+$("objective").textContent="Encuentra 5 archivos escondidos y descubre la contraseña.";
+$("status").textContent="Archivos: 0/5. El monstruo está cerca.";
+createMap(30,17);
+player={x:1,y:1};
+monster={x:28,y:15};
+addWalls(45);
+items=[];
+for(let i=0;i<5;i++){
+let p=randomEmpty();
+items.push({x:p.x,y:p.y,type:"file",got:false});
+}
+draw();
+tick=setInterval(()=>{
+if(level!==4)return;
+let dx=Math.sign(player.x-monster.x);
+let dy=Math.sign(player.y-monster.y);
+if(Math.random()<.5){
+if(!blocked(monster.x+dx,monster.y))monster.x+=dx;
+else if(!blocked(monster.x,monster.y+dy))monster.y+=dy;
+}else{
+if(!blocked(monster.x,monster.y+dy))monster.y+=dy;
+else if(!blocked(monster.x+dx,monster.y))monster.x+=dx;
+}
+if(player.x===monster.x&&player.y===monster.y)die("El monstruo del bosque te encontró.");
+draw();
+},600);
+}
+
+function level5(){
+$("levelName").textContent="NIVEL 5: EL ORIGEN";
+$("objective").textContent="Encuentra las 4 grabaciones y activa los 3 generadores.";
+$("status").textContent="Grabaciones: 0/4 | Generadores: 0/3";
+createMap(25,15);
+player={x:1,y:1};
+items=[];
+for(let i=0;i<4;i++){
+let p=randomEmpty();
+items.push({x:p.x,y:p.y,type:"record",got:false});
+}
+for(let i=0;i<3;i++){
+let p=randomEmpty();
+items.push({x:p.x,y:p.y,type:"generator",got:false});
+}
+items.push({x:23,y:13,type:"camera",got:false});
+$("extraControls").innerHTML=`<button onclick="interact()">INTERACTUAR</button>`;
+draw();
+}
+
+function startExtra(which){
+level=which===1?6:7;
+show("game");
+$("levelName").textContent=which===1?"EXTRA: EL CAMINO DE NOXAR":"EXTRA: EL CAMINO DE NEXUS";
+$("objective").textContent=which===1?"Ayuda a Noxar a recuperar sus recuerdos.":"Ayuda a Nexus a descubrir quién controla el laboratorio.";
+createMap(20,13);
+player={x:1,y:1};
+items=[];
+for(let i=0;i<4;i++){
+let p=randomEmpty();
+items.push({x:p.x,y:p.y,type:"memory",got:false});
+}
+draw();
+$("status").textContent="Encuentra los cuatro recuerdos.";
+}
+
+function move(dx,dy){
+if(!["game"].some(id=>$ (id).classList.contains("active")))return;
+if(level===1)return;
+let x=player.x+dx,y=player.y+dy;
+if(blocked(x,y))return;
+player.x=x;player.y=y;
+checkItems();
+draw();
+}
+
+function checkItems(){
+for(let item of items){
+if(item.got||item.x!==player.x||item.y!==player.y)continue;
+if(item.type==="key"){
+item.got=true;keys++;
+$("status").textContent="Llaves: "+keys+"/5";
+}
+if(item.type==="file"){
+item.got=true;files++;
+$("status").textContent="Archivos: "+files+"/5";
+if(files===5){
+clearInterval(tick);
+$("status").textContent="¡Tienes los cinco archivos!";
+openCode("72491","forest");
+}
+}
+if(item.type==="record"){
+item.got=true;recordings++;
+$("status").textContent="Grabaciones: "+recordings+"/4";
+let msgs=[
+"Grabación 1: Noxar fue creado dentro del laboratorio.",
+"Grabación 2: Nexus no conocía toda la verdad.",
+"Grabación 3: El proyecto fue ocultado.",
+"Grabación 4: El creador real dejó un último mensaje."
+];
+$("message")?.textContent;
+if(recordings===4)drawScene("Las grabaciones revelan el origen de Noxar.");
+}
+if(item.type==="generator"){
+item.got=true;generators++;
+$("status").textContent="Grabaciones: "+recordings+"/4 | Generadores: "+generators+"/3";
+}
+if(item.type==="memory"){
+item.got=true;files++;
+$("status").textContent="Recuerdos: "+files+"/4";
+if(files===4)finish("Has ayudado a "+(branch==="noxar"?"Noxar":"Nexus")+".");
+}
+}
+}
+
+function interact(){
+if(level===2){
+if(keys>=5){
+finish("¡Encontraste la salida y escapaste!");
+}else{
+$("status").textContent="La salida está cerrada. Necesitas las cinco llaves.";
+}
+}
+else if(level===4){
+$("status").textContent="La puerta está cerrada. Busca los cinco archivos.";
+}
+else if(level===5){
+if(recordings>=4&&generators>=3){
+$("status").textContent="¡La cámara principal se ha abierto!";
+dialogues=[
+["NOXAR","Por fin llegaste... ahora conocerás toda la verdad."],
+["JUGADOR","¿Quién te creó realmente?"],
+["NOXAR","La verdad está en tus manos. Debes decidir."]
+];
+startDialogue(()=>show("choice"));
+}else{
+$("status").textContent="Necesitas las cuatro grabaciones y los tres generadores.";
+}
+}
+}
+
+function openCode(code,purpose){
+codePurpose=purpose;
+$("codeInput").value="";
+$("codeError").textContent="";
+$("codeHint").textContent="Introduce la contraseña formada por los archivos.";
+show("code");
+gameState.expected=code;
+}
+
+function submitCode(){
+if($("codeInput").value.trim()!==gameState.expected){
+$("codeError").textContent="CÓDIGO INCORRECTO.";
+return;
+}
+if(codePurpose==="forest"){
+finish("La puerta se abre. Has encontrado el laboratorio original de Noxar.");
+}
+}
+
+function choose(who){
+branch=who;
+save();
+if(who==="noxar"){
+dialogues=[
+["NOXAR","¿De verdad vas a ayudarme?"],
+["NOXAR","Entonces ven. Hay algo que debo enseñarte."],
+["NEXUS","¡No sabes lo que estás haciendo!"]
+];
+}else{
+dialogues=[
+["NEXUS","Has tomado una decisión importante."],
+["NEXUS","Ayúdame a detener lo que Noxar está preparando."],
+["NOXAR","¡No puedes confiar en él!"]
+];
+}
+startDialogue(()=>{
+unlock(5);
+startExtra(1);
+});
+}
+
+function die(reason){
+clearInterval(tick);
+$("deathReason").textContent=reason;
+show("dead");
+}
+
+function retry(){
+startLevel(level);
+}
+
+function draw(){
+ctx.clearRect(0,0,700,420);
+let cw=700/mapW,ch=420/mapH;
+for(let y=0;y<mapH;y++){
+for(let x=0;x<mapW;x++){
+ctx.fillStyle=map[y][x]?"#252b30":"#10251a";
+ctx.fillRect(x*cw,y*ch,cw-1,ch-1);
+}
+}
+for(let item of items){
+if(item.got)continue;
+ctx.fillStyle=
+item.type==="key"?"#ffe04b":
+item.type==="file"?"#59e8ff":
+item.type==="record"?"#d5a4ff":
+item.type==="generator"?"#ff9c44":
+item.type==="memory"?"#9dffcb":"white";
+ctx.fillRect(item.x*cw+cw*.25,item.y*ch+ch*.25,cw*.5,ch*.5);
+}
+if(level===2||level===4){
+ctx.fillStyle="#ff3030";
+ctx.beginPath();
+ctx.arc(monster.x*cw+cw/2,monster.y*ch+ch/2,cw*.4,0,Math.PI*2);
+ctx.fill();
+}
+ctx.fillStyle="#ffffff";
+ctx.fillRect(player.x*cw+cw*.2,player.y*ch+ch*.2,cw*.6,ch*.6);
+}
+
+function drawScene(label){
+ctx.fillStyle="#10151f";
+ctx.fillRect(0,0,700,420);
+ctx.fillStyle="#b99aff";
+ctx.font="30px Arial";
+ctx.fillText(label,35,80);
+ctx.fillStyle="#777";
+ctx.font="18px Arial";
+ctx.fillText("LABORATORIO DE NOXAR",35,130);
+ctx.fillText("Explora para descubrir la verdad...",35,180);
+}
+
+document.addEventListener("keydown",e=>{
+if(e.key==="ArrowUp"||e.key==="w")move(0,-1);
+if(e.key==="ArrowDown"||e.key==="s")move(0,1);
+if(e.key==="ArrowLeft"||e.key==="a")move(-1,0);
+if(e.key==="ArrowRight"||e.key==="d")move(1,0);
+if(e.key===" "||e.key==="Enter")interact();
+});
+
+loadSave();
+</script>
+</body>
+</html>
